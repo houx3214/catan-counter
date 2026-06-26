@@ -8,16 +8,20 @@ import { SetupScreen } from "@/components/SetupScreen";
 import { fireCoinSuctionEffect } from "@/lib/confetti";
 import {
   calculateMinimumPayments,
+  getDisplayRankMap,
   getRankMap,
+  isNeutralPhase,
   sortPlayersByBalance,
 } from "@/lib/settlement";
-import type { Player, Screen } from "@/lib/types";
+import type { Player, Rank, Screen } from "@/lib/types";
 
 const DEFAULT_NAMES: [string, string, string] = [
   "プレイヤー1",
   "プレイヤー2",
   "プレイヤー3",
 ];
+
+const BET_PRESETS = [100, 200, 500] as const;
 
 function createPlayers(names: [string, string, string]): Player[] {
   return names.map((name, i) => ({
@@ -30,39 +34,46 @@ function createPlayers(names: [string, string, string]): Player[] {
 export default function Home() {
   const [screen, setScreen] = useState<Screen>("setup");
   const [names, setNames] = useState<[string, string, string]>(DEFAULT_NAMES);
-  const [betAmount, setBetAmount] = useState(100);
+  const [nextBetAmount, setNextBetAmount] = useState(100);
   const [players, setPlayers] = useState<Player[]>([]);
   const [showRevolution, setShowRevolution] = useState(false);
   const [revolutionPlayer, setRevolutionPlayer] = useState("");
+  const [zakoEffectIds, setZakoEffectIds] = useState<Set<string>>(new Set());
 
-  const prevRankMapRef = useRef<Map<string, number>>(new Map());
+  const prevRankMapRef = useRef<Map<string, Rank>>(new Map());
 
   const handleStart = useCallback(() => {
     const newPlayers = createPlayers(names);
     setPlayers(newPlayers);
     prevRankMapRef.current = getRankMap(newPlayers);
+    setNextBetAmount(100);
+    setZakoEffectIds(new Set());
     setScreen("counter");
   }, [names]);
 
   const handleWin = useCallback(
     (winnerId: string) => {
+      const bet = nextBetAmount;
+      if (bet <= 0) return;
+
+      const wasNeutral = isNeutralPhase(players);
       const prevRankMap = prevRankMapRef.current;
       const prevSorted = sortPlayersByBalance(players);
       const winnerDisplayIndex = prevSorted.findIndex((p) => p.id === winnerId);
 
       const updated = players.map((p) => {
         if (p.id === winnerId) {
-          return { ...p, balance: p.balance + betAmount * 2 };
+          return { ...p, balance: p.balance + bet * 2 };
         }
-        return { ...p, balance: p.balance - betAmount };
+        return { ...p, balance: p.balance - bet };
       });
 
       const newRankMap = getRankMap(updated);
       const prevRank = prevRankMap.get(winnerId);
       const newRank = newRankMap.get(winnerId);
 
-      // 農奴(2位→index2)が領主(index0)になった場合に革命
-      if (prevRank === 2 && newRank === 0) {
+      // 雑魚が王者になった場合に革命
+      if (!wasNeutral && prevRank === 2 && newRank === 0) {
         const winner = updated.find((p) => p.id === winnerId);
         if (winner) {
           setRevolutionPlayer(winner.name);
@@ -70,14 +81,34 @@ export default function Home() {
         }
       }
 
+      // 雑魚に落ちた瞬間の哀愁エフェクト
+      const newZakoIds = new Set<string>();
+      if (wasNeutral) {
+        for (const p of updated) {
+          if (newRankMap.get(p.id) === 2) newZakoIds.add(p.id);
+        }
+      } else {
+        for (const p of updated) {
+          const prev = prevRankMap.get(p.id);
+          const next = newRankMap.get(p.id);
+          if (prev !== 2 && next === 2) newZakoIds.add(p.id);
+        }
+      }
+      if (newZakoIds.size > 0) {
+        setZakoEffectIds(newZakoIds);
+        setTimeout(() => setZakoEffectIds(new Set()), 3500);
+      }
+
       prevRankMapRef.current = newRankMap;
       setPlayers(updated);
 
       const newSorted = sortPlayersByBalance(updated);
       const newDisplayIndex = newSorted.findIndex((p) => p.id === winnerId);
-      fireCoinSuctionEffect(newDisplayIndex >= 0 ? newDisplayIndex : winnerDisplayIndex);
+      fireCoinSuctionEffect(
+        newDisplayIndex >= 0 ? newDisplayIndex : winnerDisplayIndex,
+      );
     },
-    [players, betAmount],
+    [players, nextBetAmount],
   );
 
   const handleSettle = useCallback(() => {
@@ -87,8 +118,10 @@ export default function Home() {
   const handleReset = useCallback(() => {
     setScreen("setup");
     setPlayers([]);
+    setNextBetAmount(100);
     setShowRevolution(false);
     setRevolutionPlayer("");
+    setZakoEffectIds(new Set());
     prevRankMapRef.current = new Map();
   }, []);
 
@@ -101,7 +134,7 @@ export default function Home() {
   }, []);
 
   const sortedPlayers = sortPlayersByBalance(players);
-  const rankMap = getRankMap(players);
+  const displayRankMap = getDisplayRankMap(players);
   const payments = calculateMinimumPayments(players);
 
   return (
@@ -109,9 +142,7 @@ export default function Home() {
       {screen === "setup" && (
         <SetupScreen
           names={names}
-          betAmount={betAmount}
           onNamesChange={handleNamesChange}
-          onBetChange={setBetAmount}
           onStart={handleStart}
         />
       )}
@@ -119,8 +150,12 @@ export default function Home() {
       {screen === "counter" && (
         <CounterScreen
           sortedPlayers={sortedPlayers}
-          rankMap={rankMap}
-          betAmount={betAmount}
+          displayRankMap={displayRankMap}
+          nextBetAmount={nextBetAmount}
+          betPresets={BET_PRESETS}
+          zakoEffectIds={zakoEffectIds}
+          isNeutralPhase={isNeutralPhase(players)}
+          onBetChange={setNextBetAmount}
           onWin={handleWin}
           onSettle={handleSettle}
           onReset={handleReset}

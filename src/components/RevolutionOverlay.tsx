@@ -45,9 +45,9 @@ export function RevolutionOverlay({
               transition={{ delay: 0.5 }}
               className="mt-6 text-lg text-amber-200"
             >
-              農奴 <span className="font-bold text-white">{playerName}</span> が
+              雑魚 <span className="font-bold text-white">{playerName}</span> が
               <br />
-              領主の座を奪取した！！
+              王者の座を奪取した！！
             </motion.p>
           </motion.div>
 

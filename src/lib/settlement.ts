@@ -1,4 +1,4 @@
-import type { Payment, Player } from "./types";
+import type { Payment, Player, Rank } from "./types";
 
 /** 累積収支から最短精算ルートを算出（ゼロサム前提） */
 export function calculateMinimumPayments(players: Player[]): Payment[] {
@@ -38,7 +38,20 @@ export function sortPlayersByBalance(players: Player[]): Player[] {
   return [...players].sort((a, b) => b.balance - a.balance);
 }
 
-export function getRankMap(players: Player[]): Map<string, number> {
+export function getRankMap(players: Player[]): Map<string, Rank> {
   const sorted = sortPlayersByBalance(players);
-  return new Map(sorted.map((p, index) => [p.id, index]));
+  return new Map(sorted.map((p, index) => [p.id, index as Rank]));
+}
+
+/** 全員スコア0の初期状態かどうか */
+export function isNeutralPhase(players: Player[]): boolean {
+  return players.every((p) => p.balance === 0);
+}
+
+/** 表示用ランク（初期状態は全員平民） */
+export function getDisplayRankMap(players: Player[]): Map<string, Rank> {
+  if (isNeutralPhase(players)) {
+    return new Map(players.map((p) => [p.id, 1 as Rank]));
+  }
+  return getRankMap(players);
 }
